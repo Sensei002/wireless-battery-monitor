@@ -2,10 +2,8 @@
 
 use crate::util::wide;
 use windows::core::{w, PCSTR, PCWSTR};
-use windows::Win32::Foundation::{BOOL, HWND};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Registry::*;
-use windows::Win32::UI::Controls::SetWindowTheme;
 
 pub const BG: u32 = 0xFF1E1F22;
 pub const HOVER: u32 = 0xFF2E3136;
@@ -87,14 +85,6 @@ pub fn scale_for(dpi: u32) -> f32 {
 pub fn dip(v: f32, scale: f32) -> i32 {
     (v * scale).round() as i32
 }
-/// Convert an ARGB colour to a GDI COLORREF (0x00BBGGRR).
-pub fn to_colorref(argb: u32) -> u32 {
-    let r = (argb >> 16) & 0xFF;
-    let g = (argb >> 8) & 0xFF;
-    let b = argb & 0xFF;
-    (b << 16) | (g << 8) | r
-}
-
 /// Ask uxtheme for dark common controls (ordinal 135 / SetPreferredAppMode).
 pub fn apply_dark_app_mode() {
     unsafe {
@@ -105,22 +95,5 @@ pub fn apply_dark_app_mode() {
             let f: unsafe extern "system" fn(i32) -> i32 = std::mem::transmute(proc);
             f(if app_uses_light_theme() { 0 } else { 2 });
         }
-    }
-}
-
-/// Opt a single window into the dark control theme (ordinal 104).
-pub fn allow_dark(hwnd: HWND) {
-    if app_uses_light_theme() {
-        return;
-    }
-    unsafe {
-        let Ok(lib) = LoadLibraryW(w!("uxtheme.dll")) else {
-            return;
-        };
-        if let Some(proc) = GetProcAddress(lib, PCSTR(104 as *const u8)) {
-            let f: unsafe extern "system" fn(HWND, BOOL) -> BOOL = std::mem::transmute(proc);
-            let _ = f(hwnd, BOOL(1));
-        }
-        let _ = SetWindowTheme(hwnd, w!("DarkMode_Explorer"), PCWSTR::null());
     }
 }

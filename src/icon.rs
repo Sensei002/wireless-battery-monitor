@@ -147,25 +147,60 @@ unsafe fn draw_wireless(g: *mut GpGraphics, x: f32, y: f32, w: f32, h: f32, argb
     );
 }
 
-/// Horizontal battery bar used under a tray glyph.
-unsafe fn draw_bar(g: *mut GpGraphics, percent: u8, charging: bool, s: f32) {
-    let x = s * 0.14;
-    let w = s * 0.72;
-    let hgt = (s * 0.10).max(1.5);
-    let y = s * 0.86;
-    let color = theme::level_color(percent, charging);
-    gp::fill_round_rect(
-        g,
-        x,
-        y,
-        w,
-        hgt,
-        hgt * 0.5,
-        gp::alpha(theme::TEXT_MUTED, 0x50),
-    );
-    let fill = (percent as f32 / 100.0) * w;
-    let fill = fill.max(hgt); // keep a visible dot above 0%
-    gp::fill_round_rect(g, x, y, fill.min(w), hgt, hgt * 0.5, color);
+/// 3x5 pixel digits, kept crisp at the 16 px tray size where a font would blur.
+const TINY_DIGITS: [[u8; 5]; 10] = [
+    [0b111, 0b101, 0b101, 0b101, 0b111],
+    [0b010, 0b110, 0b010, 0b010, 0b111],
+    [0b111, 0b001, 0b111, 0b100, 0b111],
+    [0b111, 0b001, 0b111, 0b001, 0b111],
+    [0b101, 0b101, 0b111, 0b001, 0b001],
+    [0b111, 0b100, 0b111, 0b001, 0b111],
+    [0b111, 0b100, 0b111, 0b101, 0b111],
+    [0b111, 0b001, 0b010, 0b010, 0b010],
+    [0b111, 0b101, 0b111, 0b101, 0b111],
+    [0b111, 0b101, 0b111, 0b001, 0b111],
+];
+
+/// Width of one tiny glyph, including the one-cell gap after it.
+const TINY_ADVANCE: f32 = 4.0;
+
+unsafe fn draw_tiny_text(
+    g: *mut GpGraphics,
+    text: &str,
+    cx: f32,
+    bottom: f32,
+    cell: f32,
+    argb: u32,
+) {
+    let count = text.chars().count() as f32;
+    if count <= 0.0 {
+        return;
+    }
+    let width = (count * TINY_ADVANCE - 1.0) * cell;
+    let left = (cx - width * 0.5).round();
+    let top = (bottom - 5.0 * cell).round();
+    for (index, ch) in text.chars().enumerate() {
+        let rows = match ch {
+            '0'..='9' => TINY_DIGITS[(ch as u8 - b'0') as usize],
+            '-' => [0b000, 0b000, 0b111, 0b000, 0b000],
+            _ => continue,
+        };
+        let gx = left + index as f32 * TINY_ADVANCE * cell;
+        for (row, bits) in rows.iter().enumerate() {
+            for col in 0..3 {
+                if bits & (1 << (2 - col)) != 0 {
+                    gp::fill_rect(
+                        g,
+                        gx + col as f32 * cell,
+                        top + row as f32 * cell,
+                        cell,
+                        cell,
+                        argb,
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn draw_tray(
@@ -178,27 +213,36 @@ fn draw_tray(
 ) {
     unsafe {
         let fg = theme::tray_glyph_color();
+        let light_taskbar = theme::taskbar_is_light();
+        let level = match percent {
+            Some(p) => theme::level_color(p, charging),
+            None => fg,
+        };
         match style {
             IconStyle::Number => {
                 let txt = match percent {
                     Some(p) => p.to_string(),
                     None => "--".to_string(),
                 };
-                let color = match percent {
-                    Some(p) => theme::level_color(p, charging),
-                    None => fg,
-                };
                 let em = if txt.len() >= 3 { s * 0.42 } else { s * 0.56 };
+                let color = if light_taskbar { fg } else { level };
                 let _ = gp::text_centered(g, &txt, 0.0, s * 0.04, s, s * 0.76, em, true, color);
             }
             IconStyle::Glyph => {
-                let gh = s * 0.72;
-                let gw = s * 0.92;
-                draw_glyph(g, kind, (s - gw) * 0.5, s * 0.04, gw, gh, fg);
+                // The percentage sits under the shape, replacing the old level
+                // bar. A 3x5 pixel font stays sharp at the 16 px tray size.
+                let cell = (s / 16.0).round().clamp(1.0, 3.0);
+                let text_h = 5.0 * cell;
+                let glyph_h = (s - text_h - 1.0).max(5.0);
+                let gw = (s * 0.92).min(glyph_h * 1.2);
+                draw_glyph(g, kind, (s - gw) * 0.5, 0.0, gw, glyph_h, fg);
+                let txt = match percent {
+                    Some(p) => p.to_string(),
+                    None => "--".to_string(),
+                };
+                let color = if light_taskbar { fg } else { level };
+                draw_tiny_text(g, &txt, s * 0.5, s - 1.0, cell, color);
             }
-        }
-        if let Some(p) = percent {
-            draw_bar(g, p, charging, s);
         }
     }
 }

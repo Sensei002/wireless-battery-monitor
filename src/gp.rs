@@ -310,7 +310,7 @@ pub unsafe fn from_hdc(hdc: HDC) -> *mut GpGraphics {
     }
     let _ = GdipSetSmoothingMode(g, SmoothingModeAntiAlias);
     let _ = GdipSetPixelOffsetMode(g, PixelOffsetModeHighQuality);
-    let _ = GdipSetTextRenderingHint(g, TextRenderingHintAntiAlias);
+    let _ = GdipSetTextRenderingHint(g, TextRenderingHintAntiAliasGridFit);
     let _ = GdipSetCompositingQuality(g, CompositingQualityHighQuality);
     let _ = GdipSetInterpolationMode(g, InterpolationModeHighQualityBicubic);
     g

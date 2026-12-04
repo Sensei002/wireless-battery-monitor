@@ -14,7 +14,7 @@ ManifestDPIAwareness PerMonitorV2
 ManifestSupportedOS all
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.3"
+  !define APP_VERSION "0.1.4"
 !endif
 !ifndef SRC_EXE
   !define SRC_EXE "..\target\release\wireless-battery-monitor.exe"

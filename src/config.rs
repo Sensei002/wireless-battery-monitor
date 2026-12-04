@@ -18,13 +18,6 @@ impl IconStyle {
         }
     }
 
-    pub fn label(self) -> &'static str {
-        match self {
-            IconStyle::Glyph => "Device icon",
-            IconStyle::Number => "Battery percentage",
-        }
-    }
-
     fn parse(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
             "number" => IconStyle::Number,

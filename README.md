@@ -16,8 +16,8 @@ wireless mice, keyboards and headphones in the notification area.
   matches the device type: mouse, keyboard, headphones, or generic wireless.
 * Left-click the icon for a compact dark flyout; right-click for settings,
   icon style, per-device visibility, auto refresh, start with Windows and exit.
-* Renders like the Windows 11 tray: device glyph plus a coloured level bar and
-  tooltip such as `Mouse · Wireless Mouse — 93%`.
+* Renders like the Windows 11 tray: device glyph with the battery percentage
+  underneath and a tooltip such as `Mouse · Wireless Mouse — 93%`.
 * Low-battery toast notifications (threshold configurable, default 15%).
 
 ## Battery sources
@@ -48,7 +48,7 @@ the receiver exposes battery data; the app never guesses a percentage.
 
 Requirements: Windows 10 or 11, 64-bit.
 
-1. Download `wireless-battery-monitor-0.1.3-setup.exe` from the
+1. Download `wireless-battery-monitor-0.1.4-setup.exe` from the
    [latest release](https://github.com/Sensei002/wireless-battery-monitor/releases/latest).
 2. Run it. The installer is per-machine and installs to
    `C:\Program Files\Wireless Battery Monitor` (this is the system-wide
@@ -76,8 +76,9 @@ flyout (`^`). Open the flyout and drag an icon onto the taskbar to pin it.
 
 ### Settings
 
-* **Icon style** – `Device icon` draws the mouse/keyboard/headphones shape;
-  `Battery number` draws the percentage itself, coloured by level.
+* **Tray icon** – `Device + %` draws the mouse/keyboard/headphones shape with
+  the percentage underneath; `Number only` draws just the percentage, coloured
+  by level.
 * **Show a separate icon for each device** – off shows a single summary icon
   for the device with the lowest charge.
 * **Show level for** – filter which device classes get icons.
