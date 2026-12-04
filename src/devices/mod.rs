@@ -1,9 +1,12 @@
 //! Wireless device discovery and the merged device model.
 
+pub mod atk;
 pub mod cfgmgr;
 pub mod hidbat;
 pub mod hidpp;
 pub mod hidwin;
+
+use std::time::Instant;
 
 use crate::config::Config;
 use crate::util::{fingerprint, sanitize};
@@ -41,6 +44,7 @@ pub enum Transport {
     Bluetooth,
     BluetoothLe,
     UsbReceiver,
+    NearLink,
     Usb,
     Unknown,
 }
@@ -51,6 +55,7 @@ impl Transport {
             Transport::Bluetooth => "Bluetooth",
             Transport::BluetoothLe => "Bluetooth LE",
             Transport::UsbReceiver => "2.4 GHz receiver",
+            Transport::NearLink => "NearLink dongle",
             Transport::Usb => "USB",
             Transport::Unknown => "Wireless",
         }
@@ -62,6 +67,7 @@ pub enum Source {
     HidBattery,
     DeviceProperty,
     Hidpp,
+    Atk,
 }
 
 #[derive(Clone, Debug)]
@@ -316,11 +322,65 @@ pub fn scan() -> Vec<Device> {
     cfgmgr::scan(&mut out);
     hidbat::scan(&mut out);
     hidpp::scan(&mut out);
+    atk::scan(&mut out);
     dedupe(&mut out);
     if std::env::var_os("WBM_DEMO").is_some() {
         demo(&mut out);
+    } else {
+        hold_previous(&mut out);
     }
     out
+}
+
+/// How long a device keeps its last reading after it stops answering.
+///
+/// Wireless mice and keyboards sleep within minutes of the last input and stop
+/// answering battery queries until they are moved again. Dropping them on the
+/// first silent poll would empty the tray for most of the day, so the last
+/// reading is held for a while instead.
+const HOLD_SECONDS: u64 = 30 * 60;
+
+struct Held {
+    device: Device,
+    seen: Instant,
+}
+
+static HELD: std::sync::OnceLock<std::sync::Mutex<Vec<Held>>> = std::sync::OnceLock::new();
+
+fn hold_previous(out: &mut Vec<Device>) {
+    let cache = HELD.get_or_init(|| std::sync::Mutex::new(Vec::new()));
+    let Ok(mut held) = cache.lock() else {
+        return;
+    };
+    let now = Instant::now();
+    held.retain(|h| now.duration_since(h.seen).as_secs() < HOLD_SECONDS);
+
+    for device in out.iter() {
+        match held.iter_mut().find(|h| h.device.key == device.key) {
+            Some(h) => {
+                h.device = device.clone();
+                h.seen = now;
+            }
+            None => held.push(Held {
+                device: device.clone(),
+                seen: now,
+            }),
+        }
+    }
+
+    for h in held.iter() {
+        if h.device.percent.is_none() {
+            continue;
+        }
+        let same_name = h.device.name.len() >= 5
+            && out
+                .iter()
+                .any(|d| fingerprint(&d.name) == fingerprint(&h.device.name));
+        if !same_name && !out.iter().any(|d| d.key == h.device.key) {
+            out.push(h.device.clone());
+        }
+    }
+    out.sort_by(|a, b| b.percent.cmp(&a.percent).then_with(|| a.name.cmp(&b.name)));
 }
 
 /// Sample rows for screenshots and UI work when no real hardware is attached.

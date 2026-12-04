@@ -22,28 +22,33 @@ wireless mice, keyboards and headphones in the notification area.
 
 ## Battery sources
 
-The app scans three independent backends and merges what it finds:
+The app scans four independent backends and merges what it finds:
 
 | Source | What it reads | Typical devices |
 | ------ | ------------- | --------------- |
 | Device properties (CfgMgr32) | The `DEVPKEY_Bluetooth_BatteryLevel` device property, including the Hands-Free child node of headsets | Bluetooth LE / Classic mice, keyboards and headphones |
 | HID battery usage page | HID report ids on usage page `0x06`, usage `0x20` (battery strength), read from input and feature reports | Mice, keyboards and headsets with a HID battery descriptor |
 | Logitech HID++ 2.0 | Features `0x1001` (battery level status), `0x1000` (battery voltage) and `0x0005` (device name) over the vendor collection | Logitech mice, keyboards and headsets with a Unifying/Bolt receiver or Bluetooth |
+| ATK / VXE NearLink (`373B:1216`, `373B:124C`) | 64-byte vendor frames (report `0x08`, magic `0x72`, checksum) on usage page `0xFF05`: command `0x07` for the percentage, `0x0F` for the charging flag | VXE R1 NK and other ATK NearLink mice on the NK NANO dongle or its USB cable |
 
-2.4 GHz dongles are supported through the last two backends when the receiver
-exposes battery data; the app never guesses a percentage.
+2.4 GHz dongles are supported through the HID, HID++ and NearLink backends when
+the receiver exposes battery data; the app never guesses a percentage.
 
-> **Honest limitation:** many cheap 2.4 GHz receivers (and the NK/Rapoo dongles
-> used while developing this app) publish no battery data anywhere in Windows and
-> no vendor HID++ interface, so no software can read them. When nothing is found
-> the panel says so instead of inventing values. Bluetooth devices and Logitech
-> HID++ devices are fully supported.
+> **Wireless mice sleep.** Their dongles stop answering while the mouse is idle,
+> so the app keeps showing the last reading for up to 30 minutes until the mouse
+> is moved again. If no reading has ever been received the panel says so instead
+> of inventing values.
+>
+> **Honest limitation:** receivers that expose neither a standard battery usage
+> nor a known vendor protocol publish no battery data anywhere in Windows, so no
+> software can read them. Bluetooth, Logitech HID++ and ATK NearLink devices are
+> supported.
 
 ## Install
 
 Requirements: Windows 10 or 11, 64-bit.
 
-1. Download `wireless-battery-monitor-0.1.0-setup.exe` from the
+1. Download `wireless-battery-monitor-0.1.1-setup.exe` from the
    [latest release](https://github.com/Sensei002/wireless-battery-monitor/releases/latest).
 2. Run it. The installer is per-machine and installs to
    `C:\Program Files\Wireless Battery Monitor` (this is the system-wide

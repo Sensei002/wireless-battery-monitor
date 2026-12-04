@@ -257,6 +257,9 @@ fn dump_report() {
     let mut tmp = Vec::new();
     devices::hidbat::scan(&mut tmp);
     probes.push(format!("hidbat: {}", tmp.len()));
+    let mut tmp = Vec::new();
+    devices::atk::scan(&mut tmp);
+    probes.push(format!("atk: {}", tmp.len()));
     text.push_str(&probes.join("\n"));
     let path = std::env::temp_dir().join("wbm-dump.txt");
     match std::fs::write(&path, text) {
