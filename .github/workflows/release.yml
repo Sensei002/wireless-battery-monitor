@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]*"
+      - "[0-9]*"
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+  SIZE_BUDGET: "1000000"
+
+jobs:
+  release:
+    name: Build installer and publish
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release
+        run: cargo build --release --locked
+
+      - name: Enforce executable size budget
+        shell: pwsh
+        run: |
+          $exe = "target/release/wireless-battery-monitor.exe"
+          if (-not (Test-Path $exe)) { throw "$exe was not produced" }
+          $size = (Get-Item $exe).Length
+          Write-Host "exe size: $size bytes (budget $env:SIZE_BUDGET)"
+          if ($size -gt [int]$env:SIZE_BUDGET) {
+            throw "executable is $size bytes, over the 1 MB budget"
+          }
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --yes --no-progress
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}" -replace '^v', ''
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          if (-not (Test-Path $makensis)) { throw "makensis not found" }
+          & $makensis "/DAPP_VERSION=$version" installer\wbm.nsi
+          if ($LASTEXITCODE -ne 0) { throw "makensis failed with exit code $LASTEXITCODE" }
+          $setup = "wireless-battery-monitor-$version-setup.exe"
+          if (-not (Test-Path $setup)) { throw "$setup was not produced" }
+          $size = (Get-Item $setup).Length
+          Write-Host "installer size: $size bytes (budget $env:SIZE_BUDGET)"
+          if ($size -gt [int]$env:SIZE_BUDGET) {
+            throw "installer is $size bytes, over the 1 MB budget"
+          }
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Wireless Battery Monitor ${{ github.ref_name }}
+          tag_name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: |
+            target/release/wireless-battery-monitor.exe
+            wireless-battery-monitor-*-setup.exe
+          fail_on_unmatched_files: true

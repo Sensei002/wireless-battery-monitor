@@ -1,0 +1,13 @@
+# Rust build output
+/target
+
+# Local scratch files
+*.tmp
+*.log
+/tmp*
+/wireless-battery-monitor-*.exe
+
+# Editor / IDE
+.vscode/
+.idea/
+*.user

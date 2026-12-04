@@ -1,0 +1,50 @@
+[package]
+name = "wireless-battery-monitor"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.77"
+description = "Tiny Windows tray app that shows the battery level of wireless mice, keyboards and headphones"
+license = "MIT"
+repository = "https://github.com/Sensei002/wireless-battery-monitor"
+readme = "README.md"
+keywords = ["windows", "tray", "battery", "bluetooth", "hid"]
+categories = ["gui", "windows"]
+
+build = "build.rs"
+
+[[bin]]
+name = "wireless-battery-monitor"
+path = "src/main.rs"
+
+[dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_IO",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_Security",
+    "Win32_UI_Controls",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Properties",
+] }
+
+[build-dependencies]
+winresource = "0.1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+incremental = false
