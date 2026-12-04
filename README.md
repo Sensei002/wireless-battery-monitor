@@ -28,7 +28,7 @@ The app scans four independent backends and merges what it finds:
 | ------ | ------------- | --------------- |
 | Device properties (CfgMgr32) | The `DEVPKEY_Bluetooth_BatteryLevel` device property, including the Hands-Free child node of headsets | Bluetooth LE / Classic mice, keyboards and headphones |
 | HID battery usage page | HID report ids on usage page `0x06`, usage `0x20` (battery strength), read from input and feature reports | Mice, keyboards and headsets with a HID battery descriptor |
-| Logitech HID++ 2.0 | Features `0x1001` (battery level status), `0x1000` (battery voltage) and `0x0005` (device name) over the vendor collection | Logitech mice, keyboards and headsets with a Unifying/Bolt receiver or Bluetooth |
+| Logitech HID++ 2.0 | Features `0x1000` (percentage + status), `0x1001` (voltage) and `0x0005` (device name), addressing paired slots 1..6 or the `0xFF` broadcast used by Lightspeed receivers | Logitech mice, keyboards and headsets with a Unifying/Bolt/Lightspeed receiver or Bluetooth |
 | ATK / VXE NearLink (`373B:1216`, `373B:124C`) | 64-byte vendor frames (report `0x08`, magic `0x72`, checksum) on usage page `0xFF05`: command `0x07` for the percentage, `0x0F` for the charging flag | VXE R1 NK and other ATK NearLink mice on the NK NANO dongle or its USB cable |
 
 2.4 GHz dongles are supported through the HID, HID++ and NearLink backends when
@@ -48,7 +48,7 @@ the receiver exposes battery data; the app never guesses a percentage.
 
 Requirements: Windows 10 or 11, 64-bit.
 
-1. Download `wireless-battery-monitor-0.1.4-setup.exe` from the
+1. Download `wireless-battery-monitor-0.1.5-setup.exe` from the
    [latest release](https://github.com/Sensei002/wireless-battery-monitor/releases/latest).
 2. Run it. The installer is per-machine and installs to
    `C:\Program Files\Wireless Battery Monitor` (this is the system-wide
@@ -119,9 +119,10 @@ variable `WBM_DEMO=1` to inject three example devices (headphones, mouse,
 keyboard) into the panel and the tray.
 
 **Logitech device not detected.** HID++ battery access needs the vendor HID
-collection to be present and readable. Turning the device off and on, or
-re-pairing the receiver with Logitech Options/Onboard Memory Manager, usually
-restores it. The app ignores non-Logitech vendor collections on purpose.
+collection to be present and readable. A sleeping mouse only answers after it is
+moved. Turning the device off and on, or re-pairing the receiver with Logitech
+Options/Onboard Memory Manager, usually restores it. The app ignores
+non-Logitech vendor collections on purpose.
 
 **Headphones report 0%.** Some Bluetooth headsets only expose the battery on
 their Hands-Free (AG) child node, and only while that profile is connected.

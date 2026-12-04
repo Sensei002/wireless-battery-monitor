@@ -1,9 +1,9 @@
 //! Backend 2: Logitech HID++ 2.0 battery reporting.
 //!
-//! Logitech receivers expose a vendor HID collection through which every
-//! paired device can be queried on index 1..=6. Devices connected straight
-//! over USB/Bluetooth answer on index 0xFF. Battery lives in feature 0x1001
-//! (level + status) or the older 0x1000 (voltage) of each paired device.
+//! Receivers expose a vendor HID collection. Paired devices usually answer on
+//! index 1..=6; Lightspeed receivers can require the broadcast index 0xFF and
+//! reply with the paired device's own index. Battery lives in feature 0x1000
+//! (percentage + status) or, on devices that only report voltage, 0x1001.
 
 use std::time::{Duration, Instant};
 
@@ -19,17 +19,27 @@ use super::{classify, clean_name, Device, Source, Transport};
 const LOGITECH_VID: u16 = 0x046D;
 
 const FEATURE_ROOT: u8 = 0x00;
-const FEATURE_BATTERY_VOLTAGE: u16 = 0x1000;
-const FEATURE_BATTERY_STATUS: u16 = 0x1001;
+const FEATURE_BATTERY_STATUS: u16 = 0x1000;
+const FEATURE_BATTERY_VOLTAGE: u16 = 0x1001;
 const FEATURE_DEVICE_NAME: u16 = 0x0005;
 
 pub fn scan(out: &mut Vec<Device>) {
     let interfaces = hidwin::interfaces();
-    for info in interfaces
-        .iter()
-        .filter(|i| i.vid == LOGITECH_VID && i.is_hidpp())
-    {
-        match Channel::new(info, 0x0F) {
+    for info in interfaces.iter().filter(|i| i.vid == LOGITECH_VID) {
+        crate::util::diag_log(&format!(
+            "hidpp: iface {:04X}:{:04X} usage={:04X}/{:04X} in={} out={} hidpp={}",
+            info.vid,
+            info.pid,
+            info.usage_page,
+            info.usage,
+            info.input_len,
+            info.output_len,
+            info.is_hidpp()
+        ));
+        if !info.is_hidpp() {
+            continue;
+        }
+        match Channel::new(info, 0x08) {
             Some(mut channel) => unsafe { channel.collect(info, out) },
             None => continue,
         }
@@ -42,6 +52,22 @@ struct Channel {
     overlapped: OVERLAPPED,
     swid: u8,
     input_len: usize,
+}
+
+/// Build a HID++ 2.0 short (0x10) or long (0x11) request frame.
+///
+/// Byte 3 carries the function in the high nibble and the software id in the
+/// low nibble; every other layout makes devices ignore the request.
+fn frame(dev: u8, feature: u8, func: u8, swid: u8, params: &[u8]) -> ([u8; 20], usize) {
+    let long = params.len() > 3;
+    let len = if long { 20 } else { 7 };
+    let mut report = [0u8; 20];
+    report[0] = if long { 0x11 } else { 0x10 };
+    report[1] = dev;
+    report[2] = feature;
+    report[3] = ((func & 0x0F) << 4) | (swid & 0x0F);
+    report[4..4 + params.len()].copy_from_slice(params);
+    (report, len)
 }
 
 impl Drop for Channel {
@@ -99,14 +125,7 @@ impl Channel {
         if params.len() > 16 {
             return false;
         }
-        let long = params.len() > 3;
-        let len = if long { 20 } else { 7 };
-        let mut report = [0u8; 20];
-        report[0] = if long { 0x11 } else { 0x10 };
-        report[1] = dev;
-        report[2] = feature;
-        report[3] = (func & 0x07) | (self.swid << 4);
-        report[4..4 + params.len()].copy_from_slice(params);
+        let (report, len) = frame(dev, feature, func, self.swid, params);
         self.reset();
         let mut written = 0u32;
         match WriteFile(
@@ -166,7 +185,7 @@ impl Channel {
         }
     }
 
-    /// One HID++ request, answering with the response payload bytes.
+    /// One HID++ request, answering with the responding index and payload.
     unsafe fn request(
         &mut self,
         dev: u8,
@@ -174,7 +193,7 @@ impl Channel {
         func: u8,
         params: &[u8],
         timeout_ms: u32,
-    ) -> Option<Vec<u8>> {
+    ) -> Option<(u8, Vec<u8>)> {
         if !self.send(dev, feature, func, params) {
             return None;
         }
@@ -190,37 +209,45 @@ impl Channel {
             if n < 7 {
                 return None;
             }
+            // HID++ error report (0x8F): the request itself was rejected.
+            if buf[0] == 0x8F {
+                return None;
+            }
             if buf[0] & 0xF0 != 0x10 {
                 continue;
             }
-            if buf[1] != dev || buf[2] != feature {
+            let from = buf[1];
+            // A Lightspeed receiver answers a broadcast request with the
+            // paired device's own index. Bluetooth devices can answer as 0x00.
+            let broadcast_reply = dev == 0xFF && (from == 0 || (1..=6).contains(&from));
+            if from != dev && !broadcast_reply {
                 continue;
             }
-            if buf[3] >> 4 != self.swid {
+            if buf[2] != feature {
                 continue;
             }
-            if buf[3] & 0x08 != 0 {
-                return None;
+            if buf[3] >> 4 != func || buf[3] & 0x0F != self.swid {
+                continue;
             }
             let end = if buf[0] == 0x11 { 20.min(n) } else { 7.min(n) };
-            return Some(buf[4..end].to_vec());
+            return Some((from, buf[4..end].to_vec()));
         }
     }
 
-    unsafe fn feature_index(&mut self, dev: u8, feature_id: u16) -> Option<u8> {
+    unsafe fn feature_index(&mut self, dev: u8, feature_id: u16) -> Option<(u8, u8)> {
         let params = [(feature_id >> 8) as u8, (feature_id & 0xFF) as u8];
-        let response = self.request(dev, FEATURE_ROOT, 0x00, &params, 50)?;
+        let (from, response) = self.request(dev, FEATURE_ROOT, 0x00, &params, 100)?;
         let index = *response.first()?;
         if index == 0 {
             None
         } else {
-            Some(index)
+            Some((from, index))
         }
     }
 
     unsafe fn device_name(&mut self, dev: u8) -> Option<String> {
-        let index = self.feature_index(dev, FEATURE_DEVICE_NAME)?;
-        let response = self.request(dev, index, 0x00, &[], 50)?;
+        let (_, index) = self.feature_index(dev, FEATURE_DEVICE_NAME)?;
+        let (_, response) = self.request(dev, index, 0x00, &[], 80)?;
         let count = *response.first()? as usize;
         if count == 0 || count > 64 {
             return None;
@@ -229,8 +256,8 @@ impl Channel {
         let mut guard = 0;
         while bytes.len() < count && guard < 8 {
             guard += 1;
-            let chunk = match self.request(dev, index, 0x01, &[bytes.len() as u8], 50) {
-                Some(chunk) => chunk,
+            let chunk = match self.request(dev, index, 0x01, &[bytes.len() as u8], 80) {
+                Some((_, chunk)) => chunk,
                 None => break,
             };
             if chunk.is_empty() {
@@ -256,57 +283,50 @@ impl Channel {
         }
     }
 
-    unsafe fn battery(&mut self, dev: u8) -> Option<(Option<u8>, bool)> {
-        if let Some(index) = self.feature_index(dev, FEATURE_BATTERY_STATUS) {
-            if let Some(response) = self.request(dev, index, 0x00, &[], 60) {
+    unsafe fn battery(&mut self, dev: u8, index: u8, feature: u16) -> Option<(Option<u8>, bool)> {
+        let (_, response) = self.request(dev, index, 0x00, &[], 120)?;
+        match feature {
+            FEATURE_BATTERY_STATUS => {
+                // [percentage, next level, status, ...]
                 let level = response.first().copied().unwrap_or(0);
-                let status = response.get(1).copied().unwrap_or(0);
-                let charging = matches!(status, 1 | 2 | 4);
+                let status = response.get(2).copied().unwrap_or(0);
                 let percent = if (1..=100).contains(&level) {
                     Some(level)
-                } else if status == 3 {
-                    Some(100)
                 } else {
                     None
                 };
-                return Some((percent, charging));
+                Some((percent, status & 0x01 != 0))
             }
+            FEATURE_BATTERY_VOLTAGE => {
+                // [voltage low, voltage high, flags, ...]
+                let voltage = if response.len() >= 2 {
+                    u16::from_le_bytes([response[0], response[1]])
+                } else {
+                    0
+                };
+                let flags = response.get(2).copied().unwrap_or(0);
+                Some((voltage_to_percent(voltage), flags & 0x01 != 0))
+            }
+            _ => None,
         }
-        let index = self.feature_index(dev, FEATURE_BATTERY_VOLTAGE)?;
-        let response = self.request(dev, index, 0x00, &[], 60)?;
-        let level = response.first().copied().unwrap_or(0);
-        let voltage = if response.len() >= 3 {
-            u16::from_le_bytes([response[1], response[2]])
-        } else {
-            0
-        };
-        let status = response.get(3).copied().unwrap_or(0);
-        let charging = matches!(status, 1 | 2 | 4);
-        let percent = if (1..=100).contains(&level) {
-            Some(level)
-        } else {
-            voltage_to_percent(voltage)
-        };
-        Some((percent, charging))
     }
 
     unsafe fn collect(&mut self, info: &HidInfo, out: &mut Vec<Device>) {
         let path_key = fnv1a(&info.path);
         let bluetooth = is_bluetooth_path(&info.path);
-        let mut misses = 0;
+        let before = out.len();
         for dev in 1u8..=6 {
             if let Some(device) = self.probe(dev, &info.product, path_key, bluetooth) {
-                misses = 0;
                 out.push(device);
-            } else {
-                misses += 1;
-                if misses >= 2 {
-                    break;
-                }
             }
         }
-        if let Some(device) = self.probe(0xFF, &info.product, path_key, bluetooth) {
-            out.push(device);
+        // A Lightspeed receiver only answers its paired device when addressed
+        // as 0xFF. Try it only when no numbered slot produced a device, so a
+        // receiver that also answers 0xFF cannot add a duplicate.
+        if out.len() == before {
+            if let Some(device) = self.probe(0xFF, &info.product, path_key, bluetooth) {
+                out.push(device);
+            }
         }
     }
 
@@ -317,15 +337,26 @@ impl Channel {
         path_key: u64,
         bluetooth: bool,
     ) -> Option<Device> {
-        let (percent, charging) = self.battery(dev)?;
-        let name = self.device_name(dev).or_else(|| {
-            let cleaned = crate::util::sanitize(product);
-            if cleaned.is_empty() {
-                None
+        let (from, index, feature) =
+            if let Some((from, index)) = self.feature_index(dev, FEATURE_BATTERY_STATUS) {
+                (from, index, FEATURE_BATTERY_STATUS)
+            } else if let Some((from, index)) = self.feature_index(dev, FEATURE_BATTERY_VOLTAGE) {
+                (from, index, FEATURE_BATTERY_VOLTAGE)
             } else {
-                Some(cleaned)
-            }
-        })?;
+                return None;
+            };
+        let (percent, charging) = self.battery(dev, index, feature)?;
+        let name = self
+            .device_name(dev)
+            .or_else(|| {
+                let cleaned = crate::util::sanitize(product);
+                if cleaned.is_empty() {
+                    None
+                } else {
+                    Some(cleaned)
+                }
+            })
+            .unwrap_or_else(|| "Logitech wireless device".to_string());
         let cleaned = clean_name(&name);
         let name = if cleaned.is_empty() { name } else { cleaned };
         let transport = if bluetooth {
@@ -333,8 +364,15 @@ impl Channel {
         } else {
             Transport::UsbReceiver
         };
+        // Replies to a broadcast can carry index 0 or the paired device's own
+        // index; keep the key stable across polls either way.
+        let responder = if from == 0 { dev } else { from };
+        crate::util::diag_log(&format!(
+            "hidpp: found dev={} responder={} name={} level={:?} charging={}",
+            dev, responder, name, percent, charging
+        ));
         Some(Device {
-            key: format!("hidpp:{:016X}:{}", path_key, dev),
+            key: format!("hidpp:{:016X}:{}", path_key, responder),
             name: name.clone(),
             kind: classify(&name, "", ""),
             transport,
@@ -393,4 +431,25 @@ fn voltage_to_percent(voltage: u16) -> Option<u8> {
         previous = (mv, pct);
     }
     Some(100)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::frame;
+
+    #[test]
+    fn header_puts_function_in_high_nibble_and_swid_in_low() {
+        let (report, len) = frame(0xFF, 0x00, 0x00, 0x08, &[0x10, 0x00]);
+        assert_eq!(len, 7);
+        assert_eq!(&report[..7], &[0x10, 0xFF, 0x00, 0x08, 0x10, 0x00, 0x00]);
+
+        let (report, len) = frame(0x01, 0x05, 0x01, 0x08, &[]);
+        assert_eq!(len, 7);
+        assert_eq!(report[3], 0x18);
+
+        let (report, len) = frame(0x01, 0x05, 0x00, 0x08, &[1, 2, 3, 4]);
+        assert_eq!(len, 20);
+        assert_eq!(report[0], 0x11);
+        assert_eq!(&report[4..8], &[1, 2, 3, 4]);
+    }
 }
