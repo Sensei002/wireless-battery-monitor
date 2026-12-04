@@ -97,6 +97,9 @@ pub fn hide(a: &mut App) {
 }
 
 pub fn show(a: &mut App) {
+    // Opening the panel is the moment the user expects to see live values, so
+    // start a scan right away instead of waiting for the next poll tick.
+    crate::app::refresh(a);
     unsafe {
         a.scale = theme::scale_for(GetDpiForSystem());
         let (layout, hits) = compute_layout(a, a.scale);
