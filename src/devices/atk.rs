@@ -29,13 +29,17 @@ const NK_CABLE: u16 = 0x124C;
 const CMD_LEVEL: u8 = 0x07;
 const CMD_CHARGING: u8 = 0x0F;
 
-const ERROR_IO_PENDING_CODE: u32 = 0x8007_03E5;
+/// WIN32 error 997 (ERROR_IO_PENDING), after `win32_code` strips the HRESULT.
+const ERROR_IO_PENDING_CODE: u32 = 997;
 
 pub fn scan(out: &mut Vec<Device>) {
-    for info in hidwin::interfaces() {
+    let all = hidwin::interfaces();
+    crate::util::diag_log(&format!("atk: {} interfaces", all.len()));
+    for info in all {
         if !is_nk(&info) {
             continue;
         }
+        crate::util::diag_log(&format!("atk: match {}", info.path));
         if let Some(device) = unsafe { probe(&info) } {
             out.push(device);
         }
@@ -125,26 +129,46 @@ impl Dev {
             Some(&mut written),
             Some(&mut self.overlapped),
         ) {
-            Ok(()) => true,
-            Err(error) if win32_code(&error) == ERROR_IO_PENDING_CODE => self.wait(900).is_some(),
-            Err(_) => false,
+            Ok(()) => {
+                crate::util::diag_log("atk: write immediate");
+                true
+            }
+            Err(error) if win32_code(&error) == ERROR_IO_PENDING_CODE => {
+                crate::util::diag_log("atk: write pending, waiting");
+                let done = self.wait(900).is_some();
+                crate::util::diag_log(&format!("atk: write wait done={done}"));
+                done
+            }
+            Err(error) => {
+                crate::util::diag_log(&format!("atk: write err {error}"));
+                false
+            }
         }
     }
 
     unsafe fn recv(&mut self, timeout_ms: u32, buf: &mut [u8]) -> Option<usize> {
         self.reset();
         let mut read = 0u32;
+        crate::util::diag_log(&format!("atk: read start timeout={timeout_ms}"));
         match ReadFile(
             self.handle,
             Some(&mut buf[..64]),
             Some(&mut read),
             Some(&mut self.overlapped),
         ) {
-            Ok(()) => Some(read as usize),
-            Err(error) if win32_code(&error) == ERROR_IO_PENDING_CODE => {
-                self.wait(timeout_ms).map(|n| n as usize)
+            Ok(()) => {
+                crate::util::diag_log(&format!("atk: read immediate {read}"));
+                Some(read as usize)
             }
-            Err(_) => None,
+            Err(error) if win32_code(&error) == ERROR_IO_PENDING_CODE => {
+                let got = self.wait(timeout_ms);
+                crate::util::diag_log(&format!("atk: read wait -> {:?}", got));
+                got.map(|n| n as usize)
+            }
+            Err(error) => {
+                crate::util::diag_log(&format!("atk: read err {error}"));
+                None
+            }
         }
     }
 
@@ -185,8 +209,11 @@ impl Dev {
 }
 
 unsafe fn probe(info: &HidInfo) -> Option<Device> {
+    crate::util::diag_log("atk: probe open");
     let mut dev = Dev::new(info)?;
+    crate::util::diag_log("atk: probe opened, query level");
     let level = dev.query(CMD_LEVEL)?;
+    crate::util::diag_log(&format!("atk: level {:?}", level));
     if !(1..=100).contains(&level) {
         return None;
     }

@@ -18,7 +18,7 @@ const USAGE_BATTERY_STRENGTH: u16 = 0x0020;
 pub fn scan(out: &mut Vec<Device>) {
     let interfaces = hidwin::interfaces();
     for info in &interfaces {
-        if info.is_hidpp() || info.product.is_empty() {
+        if info.is_hidpp() {
             continue;
         }
         if let Some(device) = probe(info) {
@@ -31,12 +31,19 @@ fn probe(info: &HidInfo) -> Option<Device> {
     unsafe {
         let handle = hidwin::open(&info.path, true)?;
         let result = read_battery(handle, info);
+        // Only a device that just answered a battery report can be expected to
+        // answer the product-string control transfer quickly.
+        let product = if result.is_some() {
+            hidwin::product_string(handle)
+        } else {
+            String::new()
+        };
         hidwin::close(handle);
         let (percent, charging) = result?;
 
-        let cleaned = clean_name(&info.product);
+        let cleaned = clean_name(&product);
         let name = if cleaned.is_empty() {
-            crate::util::sanitize(&info.product)
+            crate::util::sanitize(&product)
         } else {
             cleaned
         };

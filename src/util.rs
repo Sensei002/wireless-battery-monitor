@@ -1,5 +1,28 @@
 //! Small string helpers shared across the app.
 
+/// Append a diagnostic line to `%TEMP%\wbm-diag.txt` when `WBM_DIAG=1`.
+///
+/// Only used while tracking down devices that hang a HID transfer; the check is
+/// a cheap environment lookup, so leaving the call sites in costs nothing.
+pub fn diag_log(msg: &str) {
+    use std::sync::OnceLock;
+    use std::time::Instant;
+    static START: OnceLock<Instant> = OnceLock::new();
+    if std::env::var_os("WBM_DIAG").is_none() {
+        return;
+    }
+    let start = START.get_or_init(Instant::now);
+    let line = format!("[{:>8.3}s] {}\n", start.elapsed().as_secs_f64(), msg);
+    if let Ok(mut file) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(std::env::temp_dir().join("wbm-diag.txt"))
+    {
+        use std::io::Write;
+        let _ = file.write_all(line.as_bytes());
+    }
+}
+
 /// Turn a Rust string into a NUL terminated UTF-16 buffer for the Win32 APIs.
 pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()

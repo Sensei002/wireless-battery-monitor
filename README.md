@@ -48,7 +48,7 @@ the receiver exposes battery data; the app never guesses a percentage.
 
 Requirements: Windows 10 or 11, 64-bit.
 
-1. Download `wireless-battery-monitor-0.1.2-setup.exe` from the
+1. Download `wireless-battery-monitor-0.1.3-setup.exe` from the
    [latest release](https://github.com/Sensei002/wireless-battery-monitor/releases/latest).
 2. Run it. The installer is per-machine and installs to
    `C:\Program Files\Wireless Battery Monitor` (this is the system-wide

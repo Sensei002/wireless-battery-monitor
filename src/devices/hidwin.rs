@@ -33,6 +33,7 @@ impl HidInfo {
 /// Enumerate every present HID interface together with its descriptors.
 pub fn interfaces() -> Vec<HidInfo> {
     let mut out = Vec::new();
+    crate::util::diag_log("hidwin: enum start");
     unsafe {
         let guid = HidD_GetHidGuid();
         let Ok(set) = SetupDiGetClassDevsW(
@@ -44,6 +45,7 @@ pub fn interfaces() -> Vec<HidInfo> {
             return out;
         };
 
+        crate::util::diag_log("hidwin: set ok");
         let mut index = 0u32;
         loop {
             let mut did = SP_DEVICE_INTERFACE_DATA {
@@ -84,6 +86,7 @@ pub fn interfaces() -> Vec<HidInfo> {
             }
             let path = String::from_utf16_lossy(std::slice::from_raw_parts(base, len));
 
+            crate::util::diag_log(&format!("hidwin: path[{}] {}", index - 1, path));
             if let Some(info) = probe(&path) {
                 out.push(info);
             }
@@ -96,19 +99,26 @@ pub fn interfaces() -> Vec<HidInfo> {
 /// Open a path with query-only access and read its descriptors.
 fn probe(path: &str) -> Option<HidInfo> {
     unsafe {
+        crate::util::diag_log("hidwin: probe open");
         let handle = open(path, false)?;
+        crate::util::diag_log("hidwin: probe opened");
         let mut attributes = HIDD_ATTRIBUTES {
             Size: std::mem::size_of::<HIDD_ATTRIBUTES>() as u32,
             ..Default::default()
         };
         let ok = HidD_GetAttributes(handle, &mut attributes).as_bool();
-        let product = if ok {
-            product_string(handle)
-        } else {
-            String::new()
-        };
+        crate::util::diag_log(&format!(
+            "hidwin: probe attr ok={} vid={:04X} pid={:04X}",
+            ok, attributes.VendorID, attributes.ProductID
+        ));
+        // Do NOT ask for the product string here: HidD_GetProductString is a
+        // synchronous control transfer and takes five seconds on every
+        // interface of a sleeping 2.4 GHz dongle, which stalls the whole scan.
+        // Backends fetch it lazily once the device has answered.
         let caps = if ok { caps(handle) } else { None };
+        crate::util::diag_log(&format!("hidwin: probe caps done={}", caps.is_some()));
         let _ = CloseHandle(handle);
+        crate::util::diag_log("hidwin: probe closed");
         if !ok {
             return None;
         }
@@ -117,7 +127,7 @@ fn probe(path: &str) -> Option<HidInfo> {
             path: path.to_string(),
             vid: attributes.VendorID,
             pid: attributes.ProductID,
-            product,
+            product: String::new(),
             usage_page: caps.UsagePage,
             usage: caps.Usage,
             input_len: caps.InputReportByteLength,
